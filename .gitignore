@@ -1,0 +1,125 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual Environment
+venv/
+env/
+ENV/
+.venv
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# LaTeX auxiliary files
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+*.fdb_latexmk
+*.fls
+
+# PDF reports (generated, user may want to keep their own)
+# Uncomment if you want to exclude PDFs:
+# *.pdf
+
+# Test results directories (generated during testing)
+*_results_*/
+recon_phase1_results_*/
+responses_*/
+cmdi_results_*/
+fi_results_*/
+info_results_*/
+ac_results_*/
+xss_results_*/
+redirect_results_*/
+rfi_probe_results_*/
+rfi_validation_results_*/
+interpreter_profile_results_*/
+advanced_xss_bypass_results_*/
+advanced_ssrf_results_*/
+crlf_injection_results_*/
+csv_injection_results_*/
+xxe_results_*/
+enhanced_lfi_results_*/
+rce_advanced_results_*/
+template_injection_results_*/
+xslt_injection_results_*/
+sqli_advanced_results_*/
+msaccess_sqli_results_*/
+mysql_filter_bypass_results_*/
+rails_sqli_results_*/
+crypto_results_*/
+security_config_results_*/
+component_scan_results_*/
+auth_failures_results_*/
+ssrf_results_*/
+integrity_failures_results_*/
+logging_failures_results_*/
+git_recon_results_*/
+gitlab_discovery_results_*/
+hackathon_assets_results_*/
+param_extraction_results_*/
+js_recon_results_*/
+
+# Screenshots (generated during testing)
+# Uncomment if you want to exclude screenshots:
+# screenshots/*.png
+# screenshots/*.jpg
+
+# Section 5 results
+section5/results/
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# OS files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Desktop.ini
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*.backup
+.~lock.*
+*~
+
+# Logs
+*.log
+logs/
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# pytest
+.pytest_cache/
+.coverage
+htmlcov/
+
+# mypy
+.mypy_cache/
+.dmypy.json
+dmypy.json
+

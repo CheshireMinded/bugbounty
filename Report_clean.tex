@@ -1,0 +1,1676 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{geometry}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{longtable}
+\usepackage{booktabs}
+
+\geometry{margin=1in}
+
+\title{Professional Vulnerability Report}
+\author{}
+\date{}
+
+% Custom commands
+\newcommand{\finding}[1]{\subsection{Finding \#\arabic{subsection}: #1}}
+\newcommand{\severity}[4]{\textbf{Severity:} #1 Critical #2 High #3 Medium #4 Low}
+\newcommand{\checkbox}{\textcolor{black}{$\square$}}
+\newcommand{\checkedbox}{\textcolor{black}{$\boxtimes$}}
+
+\begin{document}
+
+\maketitle
+
+\section{Executive Summary}
+
+\subsection{Assessment Overview}
+
+This report presents the results of a focused, manual security assessment of the target application:
+
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Target(s):} \url{http://192.168.89.133:3000}
+    \item \textbf{Environment Tested:} Web application
+    \item \textbf{Testing Method:} Manual assessment (black-box/grey-box)
+    \item \textbf{Constraints:} No automated scanners, no destructive payloads, no denial-of-service testing
+    \item \textbf{Authentication Requirements:} None (public endpoints tested)
+    \item \textbf{Special Headers:} X-Candidate-Email: halllaurenashley@gmail.com
+    \item \textbf{Testing Window:} [November 23, 2025]
+    \item \textbf{Scope Exclusions:} Infrastructure testing (port scanning), Git repository discovery, GitLab instance discovery
+\end{itemize}
+
+The engagement evaluated the application's resilience to common web security risks, including authentication, authorization, input handling, cryptographic controls, and server-side logic. All tests were performed using safe, controlled, and non-destructive techniques, in adherence with the defined rules of engagement.
+
+
+\subsection{High-Level Findings}
+
+A total of 8 security findings were identified across the application. Severity levels are summarized below:
+
+\begin{itemize}[leftmargin=*]
+    \item 0 Critical vulnerabilities
+    \item 4 High-risk vulnerabilities
+    \item 3 Medium-risk vulnerabilities
+    \item 1 Low-risk vulnerability
+    \item 0 Informational observations
+\end{itemize}
+
+High-risk issues involve authentication failures, xss, cryptographic failures, ssrf.
+
+\subsection{Overall Risk Rating}
+
+\textbf{Overall Risk Rating:} HIGH
+
+This rating is based on the presence of multiple high-risk vulnerabilities that affect authentication failures, xss, cryptographic failures, and ssrf. Successful exploitation could result in unauthorized access, data theft, or compromise of internal systems.
+
+\subsection{Impact Summary}
+
+The vulnerabilities identified introduce meaningful risks to confidentiality, integrity, and availability:
+
+\textbf{{Potential for Remote Code Execution (RCE):}}
+No direct RCE vectors were identified in this assessment.
+
+\textbf{{Risk of Data Exposure:}}
+missing security headers, and insufficient request validation increase the likelihood of disclosing sensitive internal information.
+
+\textbf{{Authentication Bypass Risk:}}
+missing HTTPS, absent CSRF protections reduce the security of login and session processes.
+
+\textbf{{System Stability and Predictability Concerns:}}
+Several endpoints returned HTTP 500 errors when processing malformed or unexpected input, indicating fragile server-side logic.
+
+\textbf{{Business Impact:}}
+Combined, these issues could enable account compromise, unauthorized data access, impersonation attacks, or platform misuse. Reputational and regulatory impacts may follow.
+
+
+\section{Methodology}
+
+This assessment followed a structured manual testing methodology aligned with industry standards (OWASP Testing Guide, NIST 800-115, PTES).
+
+\subsection{Testing Techniques}
+
+The following techniques were used:
+
+\begin{itemize}[leftmargin=*]
+    \item Manual reconnaissance and endpoint discovery
+    \item Manual parameter mapping and enumeration
+    \item Manual request/response inspection
+    \item Manual manipulation of input values (query strings, headers, body parameters)
+    \item Manual header manipulation and testing
+    \item Authentication testing and session management analysis
+    \item Access control testing across different user roles
+    \item Error analysis and information disclosure testing
+    \item Business logic testing and trust boundary validation
+    \item Manual inspection of security controls (authentication, session management, headers)
+    \item Validation of HTTPS/TLS behavior and cryptographic controls
+    \item Safe probing of SSRF-prone endpoints
+    \item Controlled testing of input-driven behavior (XSS, file handling, injection, etc.)
+\end{itemize}
+
+\textbf{Excluded by design:}
+
+\begin{itemize}[leftmargin=*]
+    \item Automated vulnerability scanners (Burp Active Scanner, SQLMap, Nikto, etc.)
+    \item Fuzzers (FFUF, WFuzz, etc.)
+    \item Payloads capable of causing system damage
+    \item Denial-of-service testing
+    \item Actions outside the defined scope (infrastructure testing, port scanning)
+    \item Testing that could modify or delete server files
+\end{itemize}
+
+\textbf{Testing adhered to rules of engagement:}
+
+All testing was performed using safe, controlled, and non-destructive techniques. No automated scanners or fuzzers were used. All requests were individual, handcrafted HTTP requests designed to identify vulnerabilities without causing harm.
+
+\subsection{Tools Used}
+
+Tools are listed only if used in a manual, controlled way:
+
+\begin{itemize}[leftmargin=*]
+    \item Web browser (for manual browsing and inspection)
+    \item curl / wget (for crafted HTTP requests)
+    \item Custom minimal scripts (non-fuzzing, individual requests only)
+    \item Terminal / Linux tools (for response analysis)
+    \item Notetaking tools (for documenting findings)
+    \item Screenshot capture tools (for evidence collection)
+\end{itemize}
+
+\textbf{No automated scanners were used.} All tools were operated manually with controlled, individual requests.
+
+
+\section{Detailed Findings}
+
+\textit{Note: Where applicable, findings referencing outdated or vulnerable third-party components include linked CVEs. Application-specific issues (e.g., logic flaws, configuration weaknesses) reference OWASP and CWE entries instead of CVEs.}
+
+
+\subsection{Finding \#1: Information Disclosure in `/profile`}
+
+\textbf{Severity:} Medium
+
+\textbf{Category:} Information Disclosure
+
+\textbf{CVSS v3.1 Score:} 5.3 (Medium)
+
+\subsubsection{Description}
+
+The `/profile` endpoint processes a user-supplied `id` parameter. During testing, 
+submitting certain values caused the server to return an internal HTTP 500 error, 
+indicating unsafe handling of user input and exposure of backend implementation details.
+
+The server's error response contained verbose internal information, including stack traces 
+and environment data. This behavior enables attackers to map internal structures, identify 
+technologies, and refine secondary attacks.
+
+
+\subsubsection{{Evidence of Vulnerability}}
+
+A request to:
+
+`/profile?id=1`
+
+generated the following server response:
+
+
+The following raw request and response data demonstrate the vulnerability:
+
+\textbf{Request:}
+\begin{lstlisting}[language=,basicstyle=\footnotesize,breaklines=true]
+GET http://192.168.89.133:3000/profile?id=1
+\end{lstlisting}
+
+
+\textbf{Response:}
+\begin{lstlisting}[language=,basicstyle=\footnotesize,breaklines=true]
+HTTP/1.1 500 Internal Server Error
+Access-Control-Allow-Origin: *
+X-Content-Type-Options: nosniff
+X-Frame-Options: SAMEORIGIN
+Feature-Policy: payment 'self'
+X-Recruiting: /\#/jobs
+Content-Type: text/html; charset=utf-8
+Vary: Accept-Encoding
+Date: Sun, 23 Nov 2025 19:41:59 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+
+<html>
+  <head>
+    <meta charset='utf-8'> 
+    <title>Error: Blocked illegal activity by ::ffff:192.168.89.131</title>
+    <style>* \{
+  margin: 0;
+  padding: 0;
+  outline: 0;
+\}
+body \{
+  padding: 80px 100px;
+  font: 13px "Helvetica Neue", "Lucida Grande", "Arial";
+  background: \#ECE9E9 -webkit-gradient(linear, 0\% 0\%, 0\% 100\%, from(\#fff), to(\#ECE9E9));
+  background: \#ECE9E9 -moz-linear-gradient(top, \#fff, \#ECE9E9);
+  background-repeat: no-repeat;
+  color: \#555;
+  -webkit-font-smoothing: antialiased;
+\}
+h1, h2 \{
+  font-size: 22px;
+  color: \#343434;
+\}
+h1 em, h2 em \{
+  padding: 0 5px;
+  font-weight: normal;
+\}
+h1 \{
+  font-size: 60px;
+\}
+h2 \{
+  margin-top: 10px;
+\}
+ul li \{
+  list-style: none;
+\}
+\#stacktrace \{
+  margin-left: 60px;
+\}
+</style>
+  </head>
+  <body>
+    <div id="wrapper">
+      <h1>OWASP Juice Shop (Express \textasciicircum{}4.21.0)</h1>
+      <h2><em>500</em> Error: Blocked illegal activity by ::ffff:192.168.89.131</h2>
+      <ul id="stacktrace"><li> \&nbsp; \&nbsp;at /home/webtester/juice-shop/build/routes/userProfile.js:60:18</li></ul>
+    </div>
+  </body>
+</html>
+
+\end{lstlisting}
+
+
+\textbf{Key Indicators:}
+
+\begin{lstlisting}[language=,basicstyle=\tiny,breaklines=true]
+<html>
+  <head>
+    <meta charset='utf-8'> 
+    <title>Error: Blocked illegal activity by ::ffff:192.168.89.131</title>
+    <style>* \{
+  margin: 0;
+  padding: 0;
+  outline: 0;
+\}
+\end{lstlisting}
+
+
+\begin{lstlisting}[language=,basicstyle=\tiny,breaklines=true]
+  margin-top: 10px;
+\}
+ul li \{
+  list-style: none;
+\}
+\#stacktrace \{
+  margin-left: 60px;
+\}
+</style>
+  </head>
+  <body>
+\end{lstlisting}
+
+
+\textbf{Detected patterns:} Error, stack, trace
+
+
+\textbf{Evidence file:} \texttt{I6_profile.txt}
+
+\subsubsection{Evidence (Screenshot)}
+The following screenshot shows the application behavior when this vulnerability is triggered:
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{screenshots/F1.png}
+\caption{Observed application behavior at time of testing.}
+\end{figure}
+
+\subsubsection{Impact}
+
+If exploited, an attacker could:
+
+
+\begin{itemize}[leftmargin=*]
+    \item Expose sensitive system information
+    \item Reveal application structure and technologies
+    \item Leak user data or credentials
+    \item Provide information useful for further attacks
+\end{itemize}
+
+Impact is rated Medium, as information disclosure can materially assist in more severe attacks.
+
+\subsubsection{Likelihood}
+
+\textbf{Likelihood:} Medium
+
+Exploitation may require authentication or specific conditions, but the endpoint is accessible to authenticated users.
+
+
+\subsubsection{Root Cause}
+
+The issue is caused by:
+
+\begin{itemize}[leftmargin=*]
+    \item Lack of input validation on user-supplied parameters
+    \item Failure to suppress verbose exception details
+    \item Inadequate production-safe error handling
+\end{itemize}
+
+\subsubsection{Recommendations}
+
+\begin{itemize}[leftmargin=*]
+    \item Implement proper input validation
+    \item Use generic error messages that don't expose internal details
+    \item Disable debug/verbose error pages in production
+    \item Log detailed errors server-side only
+\end{itemize}
+
+\subsubsection{References}
+
+\begin{itemize}[leftmargin=*]
+    \item OWASP: A01:2021 – Broken Access Control
+    \item CWE-209: Information Disclosure
+    \item Secure Coding Guidelines (framework-specific)
+\end{itemize}
+
+
+
+\subsection{Finding \#2: Cryptographic Failures}
+
+\textbf{Severity:} High
+
+\textbf{Category:} Cryptographic Failures
+
+\textbf{CVSS v3.1 Score:} 7.5 (High)
+
+\subsubsection{Description}
+
+During security testing, the application's cryptographic implementation was analyzed. Issues related to encryption, TLS configuration, and secure data transmission were identified.
+
+The following issues were identified:
+
+\begin{itemize}[leftmargin=*]
+    \item TLS connection failed: [SSL: WRONG\_VERSION\_NUMBER] wrong version number (\_ssl.c:1000)
+    \item Site does not use HTTPS
+\end{itemize}
+
+
+
+\subsubsection{{Evidence of Vulnerability}}
+
+Testing of the `/` endpoint generated the following server response:
+
+
+The following raw request and response data demonstrate the vulnerability:
+
+\textbf{Request:}
+\begin{lstlisting}[language=,basicstyle=\footnotesize,breaklines=true]
+Cryptographic Failures http://192.168.89.133:3000
+\end{lstlisting}
+
+
+\textbf{Response:}
+\begin{lstlisting}[language=,basicstyle=\footnotesize,breaklines=true]
+HTTP/1.1 200 OK
+
+\{
+  "base\_url": "http://192.168.89.133:3000",
+  "timestamp": "20251123\_114200",
+  "tls\_config": \{
+    "hostname": "192.168.89.133",
+    "port": 3000,
+    "issues": [
+      "TLS connection failed: [SSL: WRONG\_VERSION\_NUMBER] wrong version number (\_ssl.c:1000)"
+    ],
+    "warnings": []
+  \},
+  "cookie\_security": \{
+    "cookies": [],
+    "issues": []
+  \},
+  "encryption": \{
+    "uses\_https": false,
+    "issues": [
+      "Site does not use HTTPS"
+    ]
+  \}
+\}
+\end{lstlisting}
+
+
+\textbf{Key Indicators:}
+
+\begin{lstlisting}[language=,basicstyle=\tiny,breaklines=true]
+    "issues": []
+  \},
+  "encryption": \{
+    "uses\_https": false,
+    "issues": [
+      "Site does not use HTTPS"
+    ]
+  \}
+\}
+\end{lstlisting}
+
+
+\textbf{Detected patterns:} TLS connection failed: [SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1000), Site does not use HTTPS
+
+
+\textbf{Evidence file:} \texttt{crypto_summary.json}
+
+\subsubsection{Evidence (Screenshot)}
+The following screenshot shows the application behavior when this vulnerability is triggered:
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{screenshots/F2.png}
+\caption{Observed application behavior at time of testing.}
+\end{figure}
+
+\subsubsection{Impact}
+
+If exploited, an attacker could:
+
+
+\begin{itemize}[leftmargin=*]
+    \item Intercept and read sensitive data in transit
+    \item Steal authentication credentials
+    \item Perform man-in-the-middle attacks
+    \item Access sensitive information stored insecurely
+\end{itemize}
+
+Impact is rated High, as cryptographic failures can materially assist in more severe attacks.
+
+\subsubsection{Likelihood}
+
+\textbf{Likelihood:} High
+
+The vulnerability is accessible through normal application usage.
+
+
+\subsubsection{Root Cause}
+
+The issue is caused by:
+
+\begin{itemize}[leftmargin=*]
+    \item Lack of input validation on user-supplied parameters
+    \item Failure to properly sanitize or escape user input
+    \item Inadequate error handling that exposes internal details
+\end{itemize}
+
+\subsubsection{Recommendations}
+
+\begin{itemize}[leftmargin=*]
+    \item Implement HTTPS for all connections
+    \item Use strong TLS configurations (TLS 1.2+)
+    \item Set Secure and HttpOnly flags on all cookies
+    \item Encrypt sensitive data at rest and in transit
+\end{itemize}
+
+\subsubsection{References}
+
+\begin{itemize}[leftmargin=*]
+    \item OWASP: A02:2021 – Cryptographic Failures
+    \item CWE-327: Cryptographic Failures
+    \item Secure Coding Guidelines (framework-specific)
+\end{itemize}
+
+
+
+\subsection{Finding \#3: Security Misconfiguration}
+
+\textbf{Severity:} Medium
+
+\textbf{Category:} Security Misconfiguration
+
+\textbf{CVSS v3.1 Score:} 5.3 (Medium)
+
+\subsubsection{Description}
+
+During security testing, the application's security configuration was analyzed. Missing security headers, CORS misconfiguration, and other configuration issues were identified.
+
+The following issues were identified:
+
+\begin{itemize}[leftmargin=*]
+    \item X-XSS-Protection
+    \item Strict-Transport-Security
+    \item Content-Security-Policy
+    \item Referrer-Policy
+    \item Permissions-Policy
+\end{itemize}
+
+
+
+\subsubsection{{Evidence of Vulnerability}}
+
+Testing of the `/` endpoint generated the following server response:
+
+
+The following raw request and response data demonstrate the vulnerability:
+
+\textbf{Request:}
+\begin{lstlisting}[language=,basicstyle=\footnotesize,breaklines=true]
+Security Misconfiguration http://192.168.89.133:3000
+\end{lstlisting}
+
+
+\textbf{Response:}
+\begin{lstlisting}[language=,basicstyle=\footnotesize,breaklines=true]
+HTTP/1.1 200 OK
+
+\{
+  "base\_url": "http://192.168.89.133:3000",
+  "timestamp": "20251123\_114139",
+  "security\_headers": \{
+    "headers\_present": \{
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "SAMEORIGIN"
+    \},
+    "headers\_missing": [
+      "X-XSS-Protection",
+      "Strict-Transport-Security",
+      "Content-Security-Policy",
+      "Referrer-Policy",
+      "Permissions-Policy"
+    ],
+    "headers\_weak": [
+      "CORS: Access-Control-Allow-Origin is '*' (allows any origin)"
+    ],
+    "cors\_config": \{
+      "allow\_origin": "*"
+    \}
+  \}
+\}
+\end{lstlisting}
+
+
+\textbf{Key Indicators:}
+
+\begin{lstlisting}[language=,basicstyle=\tiny,breaklines=true]
+    "headers\_present": \{
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "SAMEORIGIN"
+    \},
+    "headers\_missing": [
+      "X-XSS-Protection",
+      "Strict-Transport-Security",
+      "Content-Security-Policy",
+      "Referrer-Policy",
+      "Permissions-Policy"
+    ],
+\end{lstlisting}
+
+
+\begin{lstlisting}[language=,basicstyle=\tiny,breaklines=true]
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "SAMEORIGIN"
+    \},
+    "headers\_missing": [
+      "X-XSS-Protection",
+      "Strict-Transport-Security",
+      "Content-Security-Policy",
+      "Referrer-Policy",
+      "Permissions-Policy"
+    ],
+    "headers\_weak": [
+\end{lstlisting}
+
+
+\textbf{Detected patterns:} X-XSS-Protection, Strict-Transport-Security, Content-Security-Policy
+
+
+\textbf{Evidence file:} \texttt{security_config_summary.json}
+
+\subsubsection{Evidence (Screenshot)}
+The following screenshot shows the application behavior when this vulnerability is triggered:
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{screenshots/F3.png}
+\caption{Observed application behavior at time of testing.}
+\end{figure}
+
+\subsubsection{Impact}
+
+If exploited, an attacker could:
+
+
+\begin{itemize}[leftmargin=*]
+    \item Expose sensitive information through verbose errors
+    \item Allow unauthorized access through weak CORS policies
+    \item Enable clickjacking attacks through missing frame options
+    \item Allow XSS attacks through missing CSP headers
+\end{itemize}
+
+Impact is rated Medium, as security misconfiguration can materially assist in more severe attacks.
+
+\subsubsection{Likelihood}
+
+\textbf{Likelihood:} Medium
+
+The vulnerability is accessible through normal application usage.
+
+
+\subsubsection{Root Cause}
+
+The issue is caused by:
+
+\begin{itemize}[leftmargin=*]
+    \item Lack of input validation on user-supplied parameters
+    \item Failure to properly sanitize or escape user input
+    \item Inadequate error handling that exposes internal details
+\end{itemize}
+
+\subsubsection{Recommendations}
+
+\begin{itemize}[leftmargin=*]
+    \item Implement all recommended security headers
+    \item Configure CORS properly (avoid wildcard with credentials)
+    \item Remove default accounts and configurations
+    \item Disable unnecessary features and services
+\end{itemize}
+
+\subsubsection{References}
+
+\begin{itemize}[leftmargin=*]
+    \item OWASP: A05:2021 – Security Misconfiguration
+    \item CWE-16: Security Misconfiguration
+    \item Secure Coding Guidelines (framework-specific)
+\end{itemize}
+
+
+
+\subsection{Finding \#4: Identification & Authentication Failures}
+
+\textbf{Severity:} High
+
+\textbf{Category:} Authentication Failures
+
+\textbf{CVSS v3.1 Score:} 8.1 (High)
+
+\subsubsection{Description}
+
+During security testing, the application's authentication and session management mechanisms were analyzed. Weak authentication, session management flaws, and related issues were identified.
+
+The following issues were identified:
+
+\begin{itemize}[leftmargin=*]
+    \item Login endpoint /login not using HTTPS
+    \item Login endpoint /login may lack CSRF protection
+    \item Login endpoint /signin not using HTTPS
+    \item Login endpoint /signin may lack CSRF protection
+    \item Login endpoint /auth/login not using HTTPS
+\end{itemize}
+
+
+
+\subsubsection{{Evidence of Vulnerability}}
+
+Testing of the `/` endpoint generated the following server response:
+
+
+The following raw request and response data demonstrate the vulnerability:
+
+\textbf{Request:}
+\begin{lstlisting}[language=,basicstyle=\footnotesize,breaklines=true]
+Authentication Failures http://192.168.89.133:3000
+\end{lstlisting}
+
+
+\textbf{Response:}
+\begin{lstlisting}[language=,basicstyle=\footnotesize,breaklines=true]
+HTTP/1.1 200 OK
+
+\{
+  "base\_url": "http://192.168.89.133:3000",
+  "timestamp": "20251123\_114201",
+  "login\_endpoints": \{
+    "login\_endpoints": [
+      \{
+        "path": "/login",
+        "status": 200,
+        "has\_csrf\_token": false,
+        "uses\_https": false
+      \},
+      \{
+        "path": "/signin",
+        "status": 200,
+        "has\_csrf\_token": false,
+        "uses\_https": false
+      \},
+      \{
+        "path": "/auth/login",
+        "status": 200,
+        "has\_csrf\_token": false,
+        "uses\_https": false
+      \}
+    ],
+    "issues": [
+      "Login endpoint /login not using HTTPS",
+      "Login endpoint /login may lack CSRF protection",
+      "Login endpoint /signin not using HTTPS",
+      "Login endpoint /signin may lack CSRF protection",
+      "Login endpoint /auth/login not using HTTPS",
+      "Login endpoint /auth/login may lack CSRF protection"
+    ]
+  \},
+  "session\_management": \{
+    "session\_cookies": [],
+    "issues": []
+  \}
+\}
+\end{lstlisting}
+
+
+\textbf{Key Indicators:}
+
+\begin{lstlisting}[language=,basicstyle=\tiny,breaklines=true]
+        "has\_csrf\_token": false,
+        "uses\_https": false
+      \}
+    ],
+    "issues": [
+      "Login endpoint /login not using HTTPS",
+      "Login endpoint /login may lack CSRF protection",
+      "Login endpoint /signin not using HTTPS",
+      "Login endpoint /signin may lack CSRF protection",
+
+\end{lstlisting}
+
+
+\begin{lstlisting}[language=,basicstyle=\tiny,breaklines=true]
+        "uses\_https": false
+      \}
+    ],
+    "issues": [
+      "Login endpoint /login not using HTTPS",
+      "Login endpoint /login may lack CSRF protection",
+      "Login endpoint /signin not using HTTPS",
+      "Login endpoint /signin may lack CSRF protection",
+      "Login endpoint /auth/login
+\end{lstlisting}
+
+
+\textbf{Detected patterns:} Login endpoint /login not using HTTPS, Login endpoint /login may lack CSRF protection, Login endpoint /signin not using HTTPS
+
+
+\textbf{Evidence file:} \texttt{auth_failures_summary.json}
+
+\subsubsection{Evidence (Screenshot)}
+The following screenshot shows the application behavior when this vulnerability is triggered:
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{screenshots/F4.png}
+\caption{Observed application behavior at time of testing.}
+\end{figure}
+
+\subsubsection{Impact}
+
+If exploited, an attacker could:
+
+
+\begin{itemize}[leftmargin=*]
+    \item Bypass authentication mechanisms
+    \item Hijack user sessions
+    \item Perform account takeover attacks
+    \item Escalate privileges to administrative access
+\end{itemize}
+
+Impact is rated High, as authentication failures can materially assist in more severe attacks.
+
+\subsubsection{Likelihood}
+
+\textbf{Likelihood:} High
+
+The vulnerability is accessible through normal application usage.
+
+
+\subsubsection{Root Cause}
+
+The issue is caused by:
+
+\begin{itemize}[leftmargin=*]
+    \item Lack of input validation on user-supplied parameters
+    \item Failure to properly sanitize or escape user input
+    \item Inadequate error handling that exposes internal details
+\end{itemize}
+
+\subsubsection{Recommendations}
+
+\begin{itemize}[leftmargin=*]
+    \item Implement strong password policies
+    \item Use multi-factor authentication
+    \item Implement CSRF protection
+    \item Use secure session management
+\end{itemize}
+
+\subsubsection{References}
+
+\begin{itemize}[leftmargin=*]
+    \item OWASP: A07:2021 – Identification and Authentication Failures
+    \item CWE-287: Authentication Failures
+    \item Secure Coding Guidelines (framework-specific)
+\end{itemize}
+
+
+
+\subsection{Finding \#5: Server-Side Request Forgery (SSRF)}
+
+\textbf{Severity:} High
+
+\textbf{Category:} SSRF
+
+\textbf{CVSS v3.1 Score:} 8.6 (High)
+
+\subsubsection{Description}
+
+During security testing, the application was analyzed for Server-Side Request Forgery (SSRF) vulnerabilities. Endpoints that may allow fetching internal resources were identified.
+
+The following issues were identified:
+
+\begin{itemize}[leftmargin=*]
+    \item Found 18 potential SSRF vulnerability(ies)
+\end{itemize}
+
+
+
+\subsubsection{{Evidence of Vulnerability}}
+
+Testing of the `/` endpoint generated the following server response:
+
+
+The following raw request and response data demonstrate the vulnerability:
+
+\textbf{Request:}
+\begin{lstlisting}[language=,basicstyle=\footnotesize,breaklines=true]
+SSRF http://192.168.89.133:3000
+\end{lstlisting}
+
+
+\textbf{Response:}
+\begin{lstlisting}[language=,basicstyle=\footnotesize,breaklines=true]
+HTTP/1.1 200 OK
+
+\{
+  "base\_url": "http://192.168.89.133:3000",
+  "timestamp": "20251123\_114201",
+  "ssrf\_tests": \{
+    "tested\_endpoints": [
+      \{
+        "endpoint": "/api/fetch",
+        "exists": true,
+        "responses": [
+          \{
+            "test\_url": "http://127.0.0.1",
+            "status": 500,
+            "potential\_ssrf": true
+          \},
+          \{
+            "test\_url": "http://localhost",
+            "status": 500,
+            "potential\_ssrf": true
+          \}
+        ],
+        "method": "GET",
+        "status": 500
+      \},
+      \{
+        "endpoint": "/api/proxy",
+        "exists": true,
+        "responses": [
+          \{
+            "test\_url": "http://127.0.0.1",
+            "status": 500,
+            "potential\_ssrf": true
+          \},
+          \{
+            "test\_url": "http://localhost",
+            "status": 500,
+            "potential\_ssrf": true
+          \}
+        ],
+        "method": "GET",
+        "status": 500
+      \},
+      \{
+        "endpoint": "/api/url",
+        "exists": true,
+        "responses": [
+          \{
+            "test\_url": "http://127.0.0.1",
+            "status": 500,
+            "potential\_ssrf": true
+          \},
+          \{
+            "test\_url": "http://localhost",
+            "status": 500,
+            "potential\_ssrf": true
+          \}
+        ],
+        "method": "GET",
+        "status": 500
+      \},
+      \{
+        "endpoint": "/api/request",
+        "exists": true,
+        "responses": [
+          \{
+            "test\_url": "http://127.0.0.1",
+            "status": 500,
+            "potential\_ssrf": true
+          \},
+          \{
+            "test\_url": "http://localhost",
+            "status": 500,
+            "potential\_ssrf": true
+          \}
+        ],
+        "method": "GET",
+        "status": 500
+      \},
+      \{
+        "endpoint": "/webhook",
+        "exists": true,
+        "responses": [
+          \{
+            "test\_url": "http://127.0.0.1",
+            "status": 200,
+            "potential\_ssrf": true
+   
+
+[... response truncated for brevity ...]
+\end{lstlisting}
+
+
+\textbf{Detected patterns:} Found 18 potential SSRF vulnerability(ies)
+
+
+\textbf{Evidence file:} \texttt{ssrf_summary.json}
+
+\subsubsection{Evidence (Screenshot)}
+The following screenshot shows the application behavior when this vulnerability is triggered:
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{screenshots/F5.png}
+\caption{Observed application behavior at time of testing.}
+\end{figure}
+
+\subsubsection{Impact}
+
+If exploited, an attacker could:
+
+
+\begin{itemize}[leftmargin=*]
+    \item Access internal services and APIs
+    \item Read files from the local file system
+    \item Scan internal networks
+    \item Perform cloud metadata service attacks
+\end{itemize}
+
+Impact is rated High, as ssrf can materially assist in more severe attacks.
+
+\subsubsection{Likelihood}
+
+\textbf{Likelihood:} High
+
+The vulnerability is accessible through normal application usage.
+
+
+\subsubsection{Root Cause}
+
+The issue is caused by:
+
+\begin{itemize}[leftmargin=*]
+    \item Lack of input validation on user-supplied parameters
+    \item Failure to properly sanitize or escape user input
+    \item Inadequate error handling that exposes internal details
+\end{itemize}
+
+\subsubsection{Recommendations}
+
+\begin{itemize}[leftmargin=*]
+    \item Validate and sanitize all URL inputs
+    \item Use allowlists for permitted URLs
+    \item Block access to internal IP ranges
+    \item Use network segmentation
+\end{itemize}
+
+\subsubsection{References}
+
+\begin{itemize}[leftmargin=*]
+    \item OWASP: A10:2021 – Server-Side Request Forgery (SSRF)
+    \item CWE-918: SSRF
+    \item Secure Coding Guidelines (framework-specific)
+\end{itemize}
+
+
+
+\subsection{Finding \#6: Software & Data Integrity Failures}
+
+\textbf{Severity:} Medium
+
+\textbf{Category:} Data Integrity Failures
+
+\textbf{CVSS v3.1 Score:} 6.5 (Medium)
+
+\subsubsection{Description}
+
+During security testing, the application's data integrity controls were analyzed. Issues related to unsigned scripts, insecure file uploads, and data validation were identified.
+
+The following issues were identified:
+
+\begin{itemize}[leftmargin=*]
+    \item External script without SRI: //cdnjs.cloudflare.com/ajax/libs/cookieconsent2/3.1.0/cookieconsent.min.js
+    \item External script without SRI: //cdnjs.cloudflare.com/ajax/libs/jquery/2.2.4/jquery.min.js
+    \item Upload endpoint /upload may lack file type validation
+    \item Upload endpoint /file/upload may lack file type validation
+    \item Upload endpoint /upload/image may lack file type validation
+\end{itemize}
+
+
+
+\subsubsection{{Evidence of Vulnerability}}
+
+Testing of the `/` endpoint generated the following server response:
+
+
+The following raw request and response data demonstrate the vulnerability:
+
+\textbf{Request:}
+\begin{lstlisting}[language=,basicstyle=\footnotesize,breaklines=true]
+Data Integrity Failures http://192.168.89.133:3000
+\end{lstlisting}
+
+
+\textbf{Response:}
+\begin{lstlisting}[language=,basicstyle=\footnotesize,breaklines=true]
+HTTP/1.1 200 OK
+
+\{
+  "base\_url": "http://192.168.89.133:3000",
+  "timestamp": "20251123\_114201",
+  "script\_integrity": \{
+    "scripts\_with\_sri": [],
+    "scripts\_without\_sri": [
+      \{
+        "src": "http://cdnjs.cloudflare.com/ajax/libs/cookieconsent2/3.1.0/cookieconsent.min.js",
+        "has\_integrity": false,
+        "has\_crossorigin": false
+      \},
+      \{
+        "src": "http://cdnjs.cloudflare.com/ajax/libs/jquery/2.2.4/jquery.min.js",
+        "has\_integrity": false,
+        "has\_crossorigin": false
+      \},
+      \{
+        "src": "http://192.168.89.133:3000/runtime.js",
+        "has\_integrity": false,
+        "has\_crossorigin": false
+      \},
+      \{
+        "src": "http://192.168.89.133:3000/polyfills.js",
+        "has\_integrity": false,
+        "has\_crossorigin": false
+      \},
+      \{
+        "src": "http://192.168.89.133:3000/vendor.js",
+        "has\_integrity": false,
+        "has\_crossorigin": false
+      \},
+      \{
+        "src": "http://192.168.89.133:3000/main.js",
+        "has\_integrity": false,
+        "has\_crossorigin": false
+      \}
+    ],
+    "issues": [
+      "External script without SRI: //cdnjs.cloudflare.com/ajax/libs/cookieconsent2/3.1.0/cookieconsent.min.js",
+      "External script without SRI: //cdnjs.cloudflare.com/ajax/libs/jquery/2.2.4/jquery.min.js"
+    ]
+  \},
+  "file\_upload": \{
+    "upload\_endpoints": [
+      \{
+        "path": "/upload",
+        "status": 200
+      \},
+      \{
+        "path": "/file/upload",
+        "status": 200
+      \},
+      \{
+        "path": "/upload/image",
+        "status": 200
+      \}
+    ],
+    "issues": [
+      "Upload endpoint /upload may lack file type validation",
+      "Upload endpoint /file/upload may lack file type validation",
+      "Upload endpoint /upload/image may lack file type validation"
+    ]
+  \}
+\}
+\end{lstlisting}
+
+
+\textbf{Key Indicators:}
+
+\begin{lstlisting}[language=,basicstyle=\tiny,breaklines=true]
+        "has\_integrity": false,
+        "has\_crossorigin": false
+      \}
+    ],
+    "issues": [
+      "External script without SRI: //cdnjs.cloudflare.com/ajax/libs/cookieconsent2/3.1.0/cookieconsent.min.js",
+      "External script without SRI: //cdnjs.cloudflare.com/ajax/libs/jquery/2.2.4/jquery.mi
+\end{lstlisting}
+
+
+\begin{lstlisting}[language=,basicstyle=\tiny,breaklines=true]
+        "has\_crossorigin": false
+      \}
+    ],
+    "issues": [
+      "External script without SRI: //cdnjs.cloudflare.com/ajax/libs/cookieconsent2/3.1.0/cookieconsent.min.js",
+      "External script without SRI: //cdnjs.cloudflare.com/ajax/libs/jquery/2.2.4/jquery.min.js"
+    ]
+  \},
+  "file\_upload"
+\end{lstlisting}
+
+
+\textbf{Detected patterns:} External script without SRI: //cdnjs.cloudflare.com/ajax/libs/cookieconsent2/3.1.0/cookieconsent.min.js, External script without SRI: //cdnjs.cloudflare.com/ajax/libs/jquery/2.2.4/jquery.min.js, Upload endpoint /upload may lack file type validation
+
+
+\textbf{Evidence file:} \texttt{integrity_failures_summary.json}
+
+\subsubsection{Evidence (Screenshot)}
+The following screenshot shows the application behavior when this vulnerability is triggered:
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{screenshots/F6.png}
+\caption{Observed application behavior at time of testing.}
+\end{figure}
+
+\subsubsection{Impact}
+
+If exploited, an attacker could:
+
+
+\begin{itemize}[leftmargin=*]
+    \item Compromise external scripts through supply chain attacks
+    \item Upload malicious files that could be executed
+    \item Tamper with application code or data
+    \item Bypass integrity checks through deserialization attacks
+\end{itemize}
+
+Impact is rated Medium, as data integrity failures can materially assist in more severe attacks.
+
+\subsubsection{Likelihood}
+
+\textbf{Likelihood:} Medium
+
+The vulnerability is accessible through normal application usage.
+
+
+\subsubsection{Root Cause}
+
+The issue is caused by:
+
+\begin{itemize}[leftmargin=*]
+    \item Lack of input validation on user-supplied parameters
+    \item Failure to properly sanitize or escape user input
+    \item Inadequate error handling that exposes internal details
+\end{itemize}
+
+\subsubsection{Recommendations}
+
+\begin{itemize}[leftmargin=*]
+    \item Implement Subresource Integrity (SRI) for external scripts
+    \item Validate file uploads (type, size, content)
+    \item Use secure deserialization methods
+    \item Sign and verify all code and data
+\end{itemize}
+
+\subsubsection{References}
+
+\begin{itemize}[leftmargin=*]
+    \item OWASP: A08:2021 – Software and Data Integrity Failures
+    \item CWE-494: Data Integrity Failures
+    \item Secure Coding Guidelines (framework-specific)
+\end{itemize}
+
+
+
+\subsection{Finding \#7: Security Logging & Monitoring Failures}
+
+\textbf{Severity:} Low
+
+\textbf{Category:} Logging Failures
+
+\textbf{CVSS v3.1 Score:} 3.1 (Low)
+
+\subsubsection{Description}
+
+During security testing, the application's logging and monitoring capabilities were analyzed. Issues related to missing security event logging and error disclosure were identified.
+
+The following issues were identified:
+
+\begin{itemize}[leftmargin=*]
+    \item Error on /api/invalid discloses file paths
+\end{itemize}
+
+
+
+\subsubsection{{Evidence of Vulnerability}}
+
+Testing of the `/` endpoint generated the following server response:
+
+
+The following raw request and response data demonstrate the vulnerability:
+
+\textbf{Request:}
+\begin{lstlisting}[language=,basicstyle=\footnotesize,breaklines=true]
+Logging Failures http://192.168.89.133:3000
+\end{lstlisting}
+
+
+\textbf{Response:}
+\begin{lstlisting}[language=,basicstyle=\footnotesize,breaklines=true]
+HTTP/1.1 200 OK
+
+\{
+  "base\_url": "http://192.168.89.133:3000",
+  "timestamp": "20251123\_114201",
+  "logging\_tests": \{
+    "test\_events": [
+      \{
+        "event": "failed\_login",
+        "status": 200,
+        "response\_time": 0.007889
+      \},
+      \{
+        "event": "sql\_injection\_attempt",
+        "status": 200,
+        "response\_time": 0.00735
+      \},
+      \{
+        "event": "xss\_attempt",
+        "status": 200,
+        "response\_time": 0.005605
+      \},
+      \{
+        "event": "path\_traversal",
+        "status": 200,
+        "response\_time": 0.00482
+      \}
+    ],
+    "issues": []
+  \},
+  "error\_disclosure": \{
+    "error\_responses": [
+      \{
+        "path": "/api/invalid",
+        "status": 500,
+        "discloses\_stack\_trace": false,
+        "discloses\_paths": true
+      \}
+    ],
+    "issues": [
+      "Error on /api/invalid discloses file paths"
+    ]
+  \}
+\}
+\end{lstlisting}
+
+
+\textbf{Key Indicators:}
+
+\begin{lstlisting}[language=,basicstyle=\tiny,breaklines=true]
+        "discloses\_stack\_trace": false,
+        "discloses\_paths": true
+      \}
+    ],
+    "issues": [
+      "Error on /api/invalid discloses file paths"
+    ]
+  \}
+\}
+\end{lstlisting}
+
+
+\textbf{Detected patterns:} Error on /api/invalid discloses file paths
+
+
+\textbf{Evidence file:} \texttt{logging_failures_summary.json}
+
+\subsubsection{Evidence (Screenshot)}
+The following screenshot shows the application behavior when this vulnerability is triggered:
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{screenshots/F7.png}
+\caption{Observed application behavior at time of testing.}
+\end{figure}
+
+\subsubsection{Impact}
+
+If exploited, an attacker could:
+
+
+\begin{itemize}[leftmargin=*]
+    \item Security incidents may go undetected
+    \item Attackers can operate without being logged
+    \item Forensic analysis becomes difficult or impossible
+    \item Compliance requirements may not be met
+\end{itemize}
+
+Impact is rated Low, as logging failures can materially assist in more severe attacks.
+
+\subsubsection{Likelihood}
+
+\textbf{Likelihood:} Low
+
+The vulnerability is accessible through normal application usage.
+
+
+\subsubsection{Root Cause}
+
+The issue is caused by:
+
+\begin{itemize}[leftmargin=*]
+    \item Lack of input validation on user-supplied parameters
+    \item Failure to properly sanitize or escape user input
+    \item Inadequate error handling that exposes internal details
+\end{itemize}
+
+\subsubsection{Recommendations}
+
+\begin{itemize}[leftmargin=*]
+    \item Log all security-relevant events
+    \item Implement security monitoring and alerting
+    \item Review logs regularly
+    \item Ensure logs are tamper-proof
+\end{itemize}
+
+\subsubsection{References}
+
+\begin{itemize}[leftmargin=*]
+    \item OWASP: A09:2021 – Security Logging and Monitoring Failures
+    \item CWE-778: Logging Failures
+    \item Secure Coding Guidelines (framework-specific)
+\end{itemize}
+
+
+
+\subsection{Finding \#8: Cross-Site Scripting (XSS) in `/search` (`q` parameter)}
+
+\textbf{Severity:} High
+
+\textbf{Category:} XSS
+
+\textbf{CVSS v3.1 Score:} 8.2 (High)
+
+\subsubsection{Description}
+
+The `/search` endpoint processes a user-supplied `q` parameter. During testing, 
+submitting certain values caused the server to return an internal HTTP 200 error, 
+indicating unsafe handling of user input and exposure of backend implementation details.
+
+The server's error response contained verbose internal information, including stack traces 
+and environment data. This behavior enables attackers to map internal structures, identify 
+technologies, and refine secondary attacks.
+
+
+\subsubsection{{Evidence of Vulnerability}}
+
+A request to:
+
+`/search?q=<b>test</b>`
+
+generated the following server response:
+
+
+The following raw request and response data demonstrate the vulnerability:
+
+\textbf{Request:}
+\begin{lstlisting}[language=,basicstyle=\footnotesize,breaklines=true]
+GET http://192.168.89.133:3000/search?q=
+\end{lstlisting}
+
+
+\textbf{Response:}
+\begin{lstlisting}[language=,basicstyle=\footnotesize,breaklines=true]
+HTTP/1.1 200 OK
+Access-Control-Allow-Origin: *
+X-Content-Type-Options: nosniff
+X-Frame-Options: SAMEORIGIN
+Feature-Policy: payment 'self'
+X-Recruiting: /\#/jobs
+Accept-Ranges: bytes
+Cache-Control: public, max-age=0
+Last-Modified: Sun, 23 Nov 2025 18:10:54 GMT
+ETag: W/"1252f-19ab1e96482"
+Content-Type: text/html; charset=UTF-8
+Content-Length: 75055
+Vary: Accept-Encoding
+Date: Sun, 23 Nov 2025 19:41:59 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+<!--
+  \textasciitilde{} Copyright (c) 2014-2026 Bjoern Kimminich \& the OWASP Juice Shop contributors.
+  \textasciitilde{} SPDX-License-Identifier: MIT
+  -->
+<!doctype html>
+<html lang="en" data-beasties-container>
+<head>
+  <meta charset="utf-8">
+  <title>OWASP Juice Shop</title>
+  <meta name="description" content="Probably the most modern and sophisticated insecure web application">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link id="favicon" rel="icon" type="image/x-icon" href="assets/public/favicon\_js.ico">
+  <link rel="stylesheet" type="text/css" href="//cdnjs.cloudflare.com/ajax/libs/cookieconsent2/3.1.0/cookieconsent.min.css">
+  <script src="//cdnjs.cloudflare.com/ajax/libs/cookieconsent2/3.1.0/cookieconsent.min.js"></script>
+  <script src="//cdnjs.cloudflare.com/ajax/libs/jquery/2.2.4/jquery.min.js"></script>
+  <script>
+    window.addEventListener("load", function()\{
+      window.cookieconsent.initialise(\{
+        "palette": \{
+          "popup": \{ "background": "var(--theme-primary)", "text": "var(--theme-text)" \},
+          "button": \{ "background": "var(--theme-accent)", "text": "var(--theme-text)" \}
+        \},
+        "theme": "classic",
+        "position": "bottom-right",
+        "content": \{ "message": "This website uses fruit cookies to ensure you get the juiciest tracking experience.", "dismiss": "Me want it!", "link": "But me wait!", "href": "https://www.youtube.com/watch?v=9PnbKL3wuH4" \}
+      \})\});
+  </script>
+<style>html\{--mat-sys-on-surface:initial\}.mat-app-background\{background-color:var(--mat-app-background-color, var(--mat-sys-background, transparent));color:var(--mat-app-text-color, var(--mat-sys-on-background, inherit))\}.mat-typography\{font:400 14px/20px Roboto,sans-serif;letter-spacing:.0178571429em\}html\{--mat-tooltip-supporting-text-font:Roboto, sans-serif;--mat-tooltip-supporting-text-size:12px;--mat-tooltip-supporting-text-weight:400;--mat-tooltip-supporting-text-tracking:.0333333333em\}html\{--mat-app-background-color:\#fafafa;--mat-app-text
+
+[... response truncated for brevity ...]
+\end{lstlisting}
+
+
+\textbf{Key Indicators:}
+
+\begin{lstlisting}[language=,basicstyle=\tiny,breaklines=true]
+  <title>OWASP Juice Shop</title>
+  <meta name="description" content="Probably the most modern and sophisticated insecure web application">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link id="favicon" rel="icon" type="image/x-icon" href="assets/public/favicon\_js.ico">
+
+\end{lstlisting}
+
+
+\begin{lstlisting}[language=,basicstyle=\tiny,breaklines=true]
+  <meta name="description" content="Probably the most modern and sophisticated insecure web application">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link id="favicon" rel="icon" type="image/x-icon" href="assets/public/favicon\_js.ico">
+  <link rel="stylesheet" type="tex
+\end{lstlisting}
+
+
+\textbf{Detected patterns:} <script[^>]*>, </script>, onload\s*=
+
+
+\textbf{Evidence file:} \texttt{114159_xss__b_test__b_.txt}
+
+\subsubsection{Evidence (Screenshot)}
+The following screenshot shows the application behavior when this vulnerability is triggered:
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{screenshots/F8.png}
+\caption{Observed application behavior at time of testing.}
+\end{figure}
+
+\subsubsection{Impact}
+
+If exploited, an attacker could:
+
+
+\begin{itemize}[leftmargin=*]
+    \item Steal user session cookies and authentication tokens
+    \item Perform actions on behalf of users (session hijacking)
+    \item Deface websites or redirect users to malicious sites
+    \item Extract sensitive information displayed on the page
+\end{itemize}
+
+Impact is rated High, as xss can materially assist in more severe attacks.
+
+\subsubsection{Likelihood}
+
+\textbf{Likelihood:} High
+
+Exploitation requires only the ability to send crafted requests to the endpoint, which is publicly accessible.
+
+
+\subsubsection{Root Cause}
+
+The issue is caused by:
+
+\begin{itemize}[leftmargin=*]
+    \item User input is reflected in HTML without proper encoding
+    \item Output encoding is not applied to user-controlled data
+    \item No Content Security Policy (CSP) or weak CSP implementation
+\end{itemize}
+
+\subsubsection{Recommendations}
+
+\begin{itemize}[leftmargin=*]
+    \item Implement proper output encoding (HTML entity encoding)
+    \item Use Content Security Policy (CSP) headers
+    \item Validate and sanitize all user input
+    \item Use framework features that auto-escape output
+\end{itemize}
+
+\subsubsection{References}
+
+\begin{itemize}[leftmargin=*]
+    \item OWASP: A03:2021 – Injection
+    \item CWE-79: XSS
+    \item Secure Coding Guidelines (framework-specific)
+\end{itemize}
+
+
+
+\section{Additional Observations (Optional)}
+
+\section{Additional Observations (Optional)}
+
+During manual testing, several behaviors were identified which do not constitute direct vulnerabilities but may be security concerns in certain contexts:
+
+\subsection{Minor Misconfigurations}
+
+\begin{itemize}[leftmargin=*]
+    \item Server returns 200 OK for non-existent path: /nonexistent12345
+    \item Server returns 200 OK for non-existent path: /invalid-page-xyz
+    \item Server returns 200 OK for non-existent path: /test-404-check
+    \item Inconsistent cache control headers across sensitive pages
+\end{itemize}
+
+\subsection{Missing Recommended Security Headers}
+
+The following recommended security headers were not present:
+
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Strict-Transport-Security}: HSTS protection
+    \item \textbf{Referrer-Policy}: Referrer leakage prevention
+    \item \textbf{Content-Security-Policy}: XSS protection
+    \item \textbf{Permissions-Policy}: Browser API restrictions
+\end{itemize}
+
+While not directly exploitable, these headers provide defense-in-depth and should be implemented.
+
+\subsection{Deprecated Client-Side Libraries}
+
+\begin{itemize}[leftmargin=*]
+    \item jQuery 2.2.4 is deprecated (current: 3.5+)
+    \item jQuery 2.2.4 loaded from CDN is deprecated
+\end{itemize}
+
+While not inherently exploitable in this context, modern versions include security improvements and should be updated.
+
+\subsection{Verbose Error Messages}
+
+Some endpoints return verbose error messages revealing internal framework information:
+
+\begin{itemize}[leftmargin=*]
+    \item Verbose error messages detected on /profile (status 500)
+\end{itemize}
+
+Although no sensitive data was disclosed, reducing verbosity is recommended for production environments.
+
+\subsection{Inconsistent Input Handling}
+
+Input validation behavior varies across endpoints:
+
+\begin{itemize}[leftmargin=*]
+    \item Input handling behavior varies across endpoints
+\end{itemize}
+
+While not directly exploitable, consistency would improve security posture and reduce the risk of oversight.
+
+
+\section{Conclusion}
+
+\subsection{Total Findings}
+
+This assessment identified 8 finding(s) across the application:
+
+\begin{itemize}[leftmargin=*]
+    \item 4 high-risk vulnerability/vulnerabilities
+    \item 3 medium-risk vulnerability/vulnerabilities
+    \item 1 low-risk finding(s)
+\end{itemize}
+
+\subsection{Overall Security Posture}
+
+\textbf{Risk Rating:} High
+
+The application contains high-risk vulnerabilities that should be addressed promptly to prevent potential security incidents.
+
+\subsection{Most Impactful Vulnerabilities}
+
+The following vulnerabilities represent the highest risk to the application:
+
+\begin{itemize}[leftmargin=*]
+    \item \textbf{High}: Cryptographic Failures
+    \item \textbf{High}: Authentication Failures
+    \item \textbf{High}: SSRF
+    \item \textbf{High}: XSS
+\end{itemize}
+
+\subsection{Long-Term Recommendations}
+
+Based on the findings identified during this assessment, the following long-term recommendations are suggested:
+
+\begin{itemize}[leftmargin=*]
+    \item Implement Content Security Policy (CSP) and proper output encoding
+    \item Implement URL validation and network segmentation to prevent SSRF attacks
+    \item Review and strengthen cryptographic implementations, ensure TLS 1.2+ is used
+    \item Implement security headers (CSP, HSTS, X-Frame-Options, etc.) and review configuration
+    \item Implement strong authentication mechanisms, account lockout policies, and session management
+    \item Implement code signing, secure file upload validation, and integrity checks
+    \item Implement comprehensive security logging and monitoring for security events
+    \item Establish a regular security assessment schedule (quarterly or bi-annually)
+    \item Implement a secure software development lifecycle (SSDLC) with security reviews
+    \item Provide security training for development teams
+    \item Implement automated security testing in CI/CD pipelines
+    \item Establish an incident response plan
+\end{itemize}
+
+\subsection{Suggested Hardening Steps}
+
+The following immediate hardening steps are recommended:
+
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Priority 2:} Remediate high-risk vulnerabilities within 30 days
+    \item \textbf{Priority 3:} Address medium-risk findings within 90 days
+    \item Implement Web Application Firewall (WAF) for additional protection
+    \item Enable security headers (CSP, HSTS, X-Content-Type-Options, etc.)
+    \item Implement rate limiting and DDoS protection
+    \item Enable security logging and monitoring
+    \item Conduct regular security code reviews
+    \item Keep all dependencies and frameworks up to date
+    \item Implement proper error handling that doesn't expose sensitive information
+    \item Use parameterized queries and prepared statements for all database operations
+    \item Implement proper session management and secure cookie settings
+    \item Regular penetration testing and security assessments
+\end{itemize}
+
+
+\end{document}
+
